@@ -35,8 +35,7 @@ namespace Quiz_Configurator.Models
         public int TimeLimitInSeconds { get; set; }
         public List<Question> Questions { get; set; } = new();
         
-        [BsonRepresentation(BsonType.ObjectId)]
-        public string CategoryId { get; set; } = string.Empty;
+        public string CategoryName { get; set; } = string.Empty;
 
         [BsonIgnore]
         public Category? Category { get; set; }

@@ -14,9 +14,7 @@ using System.Windows.Shapes;
 
 namespace Quiz_Configurator
 {
-    /// <summary>
-    /// Interaction logic for Import_Questions.xaml
-    /// </summary>
+   
     public partial class Import_Questions : Window
     {
         public Import_Questions()

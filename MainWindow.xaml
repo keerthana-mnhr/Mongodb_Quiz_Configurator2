@@ -4,7 +4,6 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Quiz_Configurator"
-        xmlns:fa="http://schemas.fontawesome.io/icons/" 
         xmlns:views="clr-namespace:Quiz_Configurator.Views"
         mc:Ignorable="d"
         Title="Quiz Configurator" 
@@ -32,7 +31,7 @@
                 <Style TargetType="views:ConfigurationView">
                     <Setter Property="Visibility" Value="Visible"/>
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding PlayerViewModel.IsPlaying}" Value="True">
+                        <DataTrigger Binding="{Binding DataContext.PlayerViewModel.IsPlaying, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed"/>
                         </DataTrigger>
                     </Style.Triggers>
@@ -40,6 +39,17 @@
             </views:ConfigurationView.Style>
         </views:ConfigurationView>
 
-        
+        <views:PlayerView Grid.Row="1" DataContext="{Binding PlayerViewModel}">
+            <views:PlayerView.Style>
+                <Style TargetType="views:PlayerView">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding DataContext.PlayerViewModel.IsPlaying, RelativeSource={RelativeSource AncestorType={x:Type Window}}}" Value="True">
+                            <Setter Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </views:PlayerView.Style>
+        </views:PlayerView>
     </Grid>
 </Window>

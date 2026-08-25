@@ -22,6 +22,8 @@ namespace Quiz_Configurator.ViewModel
             CreateNewPackCommand = new DelegateCommand(CreateNewPack);
             SelectPackCommand = new DelegateCommand(SelectPack);
             DeletePackCommand = new DelegateCommand(DeletePack, CanDeletePack);
+            AddCategoryCommand = new DelegateCommand(AddCategory);
+            DeleteCategoryCommand = new DelegateCommand(DeleteCategory, CanDeleteCategory);
 
         }
 
@@ -37,10 +39,13 @@ namespace Quiz_Configurator.ViewModel
         public DelegateCommand CreateNewPackCommand { get; }
         public DelegateCommand SelectPackCommand { get; }
         public DelegateCommand DeletePackCommand { get; }
+        public DelegateCommand AddCategoryCommand { get; }
+        public DelegateCommand DeleteCategoryCommand { get; }
 
 
 
         public MainWindowViewModel? MainWindowViewModel => mainWindowViewModel;
+        public PlayerViewModel? PlayerViewModel => mainWindowViewModel?.PlayerViewModel;
 
         private string _newQuestionText = string.Empty;
         public string NewQuestionText
@@ -241,7 +246,7 @@ namespace Quiz_Configurator.ViewModel
                     
                     var newPack = new QuestionPack(packName, dialog.SelectedDifficulty, dialog.TimeLimitInSeconds)
                     {
-                        CategoryId = selectedCategory?.Id ?? string.Empty
+                        CategoryName = selectedCategory?.Name ?? string.Empty
                     };
 
                     var packViewModel = new QuestionPackViewModel(newPack);
@@ -300,15 +305,44 @@ namespace Quiz_Configurator.ViewModel
                     MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
-        public DelegateCommand AddCategoryCommand => new DelegateCommand(AddCategory);
-
-        private async void AddCategory(object? parameter)
+        private void AddCategory(object? parameter)
         {
             if (mainWindowViewModel != null)
             {
                 mainWindowViewModel.AddCategoryCommand.Execute(null);
             }
         }
+
+        private async void DeleteCategory(object? parameter)
+        {
+            var category = mainWindowViewModel?.ActivePack?.SelectedCategory;
+            if (category is null)
+            {
+                return;
+            }
+
+            var confirmation = MessageBox.Show(
+                $"Remove category '{category.Name}'? Packs using it will become uncategorized.",
+                "Remove category", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (confirmation != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            try
+            {
+                await App.MongoDBDataService.DeleteCategoryAsync(category.Name);
+                await mainWindowViewModel!.LoadCategoriesAsync();
+                await mainWindowViewModel.SaveAllPacksToStorageAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Error removing category: {ex.Message}", "Error",
+                    MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+        }
+
+        private bool CanDeleteCategory(object? parameter) => mainWindowViewModel?.ActivePack?.SelectedCategory is not null;
 
         private async void DeletePack(object? parameter)
         {
@@ -368,13 +402,8 @@ namespace Quiz_Configurator.ViewModel
                 );
 
                 
-                var pack = mainWindowViewModel.ActivePack.GetQuestionPack();
-
-                
-                await App.MongoDBDataService.AddQuestionToPackAsync(pack.Id, question);
-
-                
                 mainWindowViewModel.ActivePack.Questions.Add(question);
+                await mainWindowViewModel.SavePackToStorageAsync(mainWindowViewModel.ActivePack);
 
                 
                 NewQuestionText = string.Empty;
@@ -439,13 +468,8 @@ namespace Quiz_Configurator.ViewModel
                         mainWindowViewModel.IsManualQuestionOperation = true;
 
                     
-                    var pack = mainWindowViewModel.ActivePack.GetQuestionPack();
-
-                    
-                    await App.MongoDBDataService.RemoveQuestionFromPackAsync(pack.Id, questionToDelete);
-
-                    
                     mainWindowViewModel.ActivePack.Questions.Remove(questionToDelete);
+                    await mainWindowViewModel.SavePackToStorageAsync(mainWindowViewModel.ActivePack);
 
                     if (SelectedQuestion == questionToDelete)
                     {
@@ -515,32 +539,10 @@ namespace Quiz_Configurator.ViewModel
                     mainWindowViewModel.IsManualQuestionOperation = true;
 
                 
-                var pack = mainWindowViewModel.ActivePack.GetQuestionPack();
-
-                
-                var oldQuestion = new Question(
-                    SelectedQuestion.Query,
-                    SelectedQuestion.CorrectAnswer,
-                    SelectedQuestion.IncorrectAnswers?[0] ?? "",
-                    SelectedQuestion.IncorrectAnswers?[1] ?? "",
-                    SelectedQuestion.IncorrectAnswers?[2] ?? ""
-                );
-
-                
-                var newQuestion = new Question(
-                    NewQuestionText,
-                    CorrectAnswer,
-                    FirstIncorrectAnswer,
-                    SecondIncorrectAnswer,
-                    ThirdIncorrectAnswer
-                );
-
-                
-                await App.MongoDBDataService.UpdateQuestionInPackAsync(pack.Id, oldQuestion, newQuestion);
-
                 SelectedQuestion.Query = NewQuestionText;
                 SelectedQuestion.CorrectAnswer = CorrectAnswer;
                 SelectedQuestion.IncorrectAnswers = new[] { FirstIncorrectAnswer, SecondIncorrectAnswer, ThirdIncorrectAnswer };
+                await mainWindowViewModel.SavePackToStorageAsync(mainWindowViewModel.ActivePack);
 
                 UpdateQuestionCommand.RaiseCanExecuteChanged();
                 ClearForm();
@@ -566,7 +568,7 @@ namespace Quiz_Configurator.ViewModel
             ClearForm();
             SelectedQuestion = null;
         }
-        private void EditPack(object? parameter)
+        private async void EditPack(object? parameter)
         {
             if (mainWindowViewModel?.ActivePack == null)
             {
@@ -586,6 +588,7 @@ namespace Quiz_Configurator.ViewModel
 
                 dialog.PackName.Text = mainWindowViewModel.ActivePack.Name;
                 SetDifficultyInDialog(dialog, mainWindowViewModel.ActivePack.Difficulty);
+                dialog.SetCategories(mainWindowViewModel.Categories, mainWindowViewModel.ActivePack.SelectedCategory);
                 dialog.TimeLimitSlider.Value = mainWindowViewModel.ActivePack.TimeLimitInSeconds;
 
                 var result = dialog.ShowDialog();
@@ -604,9 +607,9 @@ namespace Quiz_Configurator.ViewModel
 
                     mainWindowViewModel.ActivePack.Name = newPackName;
                     mainWindowViewModel.ActivePack.Difficulty = GetDifficultyFromDialog(dialog);
+                    mainWindowViewModel.ActivePack.SelectedCategory = dialog.SelectedCategory;
                     mainWindowViewModel.ActivePack.TimeLimitInSeconds = (int)dialog.TimeLimitSlider.Value;
-                    var pack = mainWindowViewModel.ActivePack;
-                    mainWindowViewModel.SavePackToStorage(pack);
+                    await mainWindowViewModel.SavePackToStorageAsync(mainWindowViewModel.ActivePack);
 
                     MessageBox.Show($"Pack '{newPackName}' updated successfully!", "Success",
                         MessageBoxButton.OK, MessageBoxImage.Information);

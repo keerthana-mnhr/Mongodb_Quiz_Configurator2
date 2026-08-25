@@ -17,6 +17,5 @@ namespace Quiz_Configurator.Models
 
         public string Name { get; set; } = string.Empty;
 
-        public List<string> QuestionPackIds { get; set; } = new();
     }
 }

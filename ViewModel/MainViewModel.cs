@@ -17,8 +17,22 @@ namespace Quiz_Configurator.ViewModel
         {
             Packs = new ObservableCollection<QuestionPackViewModel>();
             ConfigurationViewModel = new ConfigurationViewModel(this);
-            _ = LoadPacksFromStorageAsync();
-            _ = LoadCategoriesAsync();
+            PlayerViewModel = new PlayerViewModel(this);
+            _ = InitializeAsync();
+        }
+
+        private async Task InitializeAsync()
+        {
+            try
+            {
+                await App.MongoDBDataService.InitializeAsync();
+                await LoadPacksFromStorageAsync();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Could not connect to MongoDB. Start MongoDB or set QUIZ_MONGODB_CONNECTION.\n\n{ex.Message}",
+                    "MongoDB connection error", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
         }
 
         public DelegateCommand AddCategoryCommand => new DelegateCommand(AddCategory);
@@ -124,6 +138,9 @@ namespace Quiz_Configurator.ViewModel
             Categories.Clear();
             foreach (var cat in categories)
                 Categories.Add(cat);
+
+            foreach (var pack in Packs)
+                pack.ReplaceCategories(Categories);
         }
 
         public bool IsLoading
@@ -149,10 +166,12 @@ namespace Quiz_Configurator.ViewModel
         }
 
         public ConfigurationViewModel? ConfigurationViewModel { get; }
+        public PlayerViewModel PlayerViewModel { get; }
 
         private void OnActivePackChanged()
         {
             RaisePropertyChanged(nameof(ActivePack));
+            PlayerViewModel.StartQuizCommand.RaiseCanExecuteChanged();
 
             if (!_isLoading && !_isManualQuestionOperation && _activePack != null)
             {
@@ -183,7 +202,7 @@ namespace Quiz_Configurator.ViewModel
                             packViewModel.Categories.Add(category);
                         }
 
-                        packViewModel.InitializeSelectedCategoryFromId();
+                        packViewModel.InitializeSelectedCategoryFromName();
 
                         Packs.Add(packViewModel);
                         SetupAutoSaveForPack(packViewModel);
@@ -209,30 +228,8 @@ namespace Quiz_Configurator.ViewModel
 
         public async Task SavePackToStorageAsync(QuestionPackViewModel packViewModel)
         {
-            try
-            {
-                var pack = packViewModel.GetQuestionPack();
-                await App.MongoDBDataService.SavePackAsync(pack);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error saving pack '{packViewModel.Name}': {ex.Message}", "Save Error",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-        }
-
-        public void SavePackToStorage(QuestionPackViewModel packViewModel)
-        {
-            try
-            {
-                var pack = packViewModel.GetQuestionPack();
-                App.MongoDBDataService.SavePack(pack);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Error saving pack '{packViewModel.Name}': {ex.Message}", "Save Error",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            var pack = packViewModel.GetQuestionPack();
+            await App.MongoDBDataService.SavePackAsync(pack);
         }
 
         public async Task SaveAllPacksToStorageAsync()
@@ -279,7 +276,7 @@ namespace Quiz_Configurator.ViewModel
         {
             try
             {
-                await App.MongoDBDataService.DeletePackAsync(packViewModel.Name);
+                await App.MongoDBDataService.DeletePackAsync(packViewModel.GetQuestionPack().Id);
                 Packs.Remove(packViewModel);
 
                 if (ActivePack == packViewModel)
@@ -298,8 +295,6 @@ namespace Quiz_Configurator.ViewModel
         {
             try
             {
-                var oldName = packViewModel.Name;
-                await App.MongoDBDataService.DeletePackAsync(oldName);
                 packViewModel.Name = newName;
                 await SavePackToStorageAsync(packViewModel);
             }
@@ -336,11 +331,7 @@ namespace Quiz_Configurator.ViewModel
 
             var packViewModel = new QuestionPackViewModel(defaultPack);
 
-            using var client = new MongoClient("mongodb://localhost:27017");
-            var database = client.GetDatabase("KeerthanaManoharan");
-
-            var categoryCollection = database.GetCollection<Category>("categories");
-            var categories = await categoryCollection.Find(Builders<Category>.Filter.Empty).ToListAsync();
+            var categories = await App.MongoDBDataService.LoadCategoriesAsync();
 
             if (categories.Count == 0)
             {
@@ -351,15 +342,14 @@ namespace Quiz_Configurator.ViewModel
                         new Category { Name = "History" }
                     };
 
-                await categoryCollection.InsertManyAsync(defaultCategories);
-                categories = await categoryCollection.Find(Builders<Category>.Filter.Empty).ToListAsync();
+                foreach (var category in defaultCategories)
+                    await App.MongoDBDataService.SaveCategoryAsync(category);
+                categories = await App.MongoDBDataService.LoadCategoriesAsync();
             }
 
             var selectedCategory = categories.First();
-            defaultPack.CategoryId = selectedCategory.Id;
-            var collection = database.GetCollection<QuestionPack>("questionPacks");
-
-            await collection.InsertOneAsync(defaultPack);
+            defaultPack.CategoryName = selectedCategory.Name;
+            await App.MongoDBDataService.SavePackAsync(defaultPack);
 
             await LoadPacksFromStorageAsync();
         }
@@ -379,7 +369,8 @@ namespace Quiz_Configurator.ViewModel
                 if (!_isLoading && !_isManualQuestionOperation &&
                     (e.PropertyName == nameof(packViewModel.Name) ||
                      e.PropertyName == nameof(packViewModel.Difficulty) ||
-                     e.PropertyName == nameof(packViewModel.TimeLimitInSeconds)))
+                     e.PropertyName == nameof(packViewModel.TimeLimitInSeconds) ||
+                     e.PropertyName == nameof(packViewModel.SelectedCategory)))
                 {
                     _ = SavePackToStorageAsync(packViewModel);
                 }

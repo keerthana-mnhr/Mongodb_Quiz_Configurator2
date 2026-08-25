@@ -75,7 +75,7 @@ namespace Quiz_Configurator.ViewModel
                 if (_selectedCategory != value)
                 {
                     _selectedCategory = value;
-                    _model.CategoryId = value?.Id ?? string.Empty;
+                    _model.CategoryName = value?.Name ?? string.Empty;
                     _model.Category = value;
                     RaisePropertyChanged();
                 }
@@ -115,13 +115,32 @@ namespace Quiz_Configurator.ViewModel
         {
             RaisePropertyChanged(nameof(Questions));
         }
-        public void InitializeSelectedCategoryFromId()
+        public void InitializeSelectedCategoryFromName()
         {
-            if (!string.IsNullOrEmpty(_model.CategoryId))
+            if (!string.IsNullOrEmpty(_model.CategoryName))
             {
-                _selectedCategory = Categories.FirstOrDefault(c => c.Id == _model.CategoryId);
+                _selectedCategory = Categories.FirstOrDefault(c =>
+                    string.Equals(c.Name, _model.CategoryName, StringComparison.OrdinalIgnoreCase));
                 RaisePropertyChanged(nameof(SelectedCategory));
             }
+        }
+
+        public void ReplaceCategories(IEnumerable<Category> categories)
+        {
+            var selectedName = _model.CategoryName;
+            Categories.Clear();
+            foreach (var category in categories)
+            {
+                Categories.Add(category);
+            }
+
+            _selectedCategory = Categories.FirstOrDefault(category =>
+                string.Equals(category.Name, selectedName, StringComparison.OrdinalIgnoreCase));
+            if (_selectedCategory is null)
+            {
+                _model.CategoryName = string.Empty;
+            }
+            RaisePropertyChanged(nameof(SelectedCategory));
         }
     }
 }

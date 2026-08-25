@@ -11,15 +11,24 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using Quiz_Configurator.Models;
 
 namespace Quiz_Configurator.Dialogs
 {
     
     public partial class PackOptionDialog : Window
     {
+        public Category? SelectedCategory => CategoryComboBox.SelectedItem as Category;
+
         public PackOptionDialog()
         {
             InitializeComponent();
+        }
+
+        public void SetCategories(IEnumerable<Category> categories, Category? selectedCategory)
+        {
+            CategoryComboBox.ItemsSource = categories.ToList();
+            CategoryComboBox.SelectedItem = selectedCategory;
         }
 
         private void OK_Click(object sender, RoutedEventArgs e)

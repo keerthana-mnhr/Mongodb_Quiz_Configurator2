@@ -7,7 +7,7 @@
         mc:Ignorable="d"
         WindowStyle="None"
         AllowsTransparency="True"
-        Title="PackOptionDialog" Height="280" Width="220"
+        Title="PackOptionDialog" Height="330" Width="220"
         WindowStartupLocation="CenterOwner">
     <Border BorderBrush="Black" BorderThickness="2" Background="White">
         <Grid>
@@ -46,6 +46,11 @@
                     <ComboBoxItem Content="Medium" IsSelected="True"/>
                     <ComboBoxItem Content="Difficult"/>
                 </ComboBox>
+
+                <TextBlock Text="Category:" FontWeight="Bold" Margin="0,0,0,5"/>
+                <ComboBox x:Name="CategoryComboBox" Height="25"
+                          BorderBrush="Black" BorderThickness="1"
+                          DisplayMemberPath="Name" Margin="0,0,0,15"/>
 
                
                 <TextBlock Text="Time Limit:" FontWeight="Bold" Margin="0,0,0,5"/>
