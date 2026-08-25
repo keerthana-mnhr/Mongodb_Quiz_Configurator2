@@ -1,55 +1,59 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using MongoDB.Bson;
+using MongoDB.Driver;
 using Quiz_Configurator.Models;
+using System.Linq.Expressions;
+using System.Runtime.Serialization;
+
 
 namespace Quiz_Configurator.Services
 {
     public class DataService
     {
-        public QuizConfiguratorDbContext _dbContext;
+        private readonly IMongoCollection<QuestionPack> _questionPacks;
+        private readonly IMongoCollection<Category> _categories;
 
-        public DataService(QuizConfiguratorDbContext context)
+       public DataService(IMongoDatabase database)
         {
-            _dbContext = context;
+            _questionPacks = database.GetCollection<QuestionPack>("questionPacks");
+            _categories = database.GetCollection<Category>("categories");
         }
-
+            
         public async Task SavePackAsync(QuestionPack pack)
         {
             try
             {
-                _dbContext.ChangeTracker.Clear();
+
                 pack.Category = null;
 
                 if (string.IsNullOrWhiteSpace(pack.Id))
                 {
-            
-                    var existingByName = await _dbContext.QuestionPacks
-                        .FirstOrDefaultAsync(p => p.Name == pack.Name);
+                    var existingByName = await _questionPacks
+                        .Find(p => p.Name == pack.Name)
+                        .FirstOrDefaultAsync();
 
                     if (existingByName != null)
                     {
                         throw new InvalidOperationException($"A pack with the name '{pack.Name}' already exists.");
                     }
 
-                    pack.Id = null;
-                    _dbContext.QuestionPacks.Add(pack);
+                    pack.Id = ObjectId.GenerateNewId().ToString();
+                    await _questionPacks.InsertOneAsync(pack);
+                    return;
+
                 }
-                else
+                var filter = Builders<QuestionPack>.Filter.Eq(p => p.Id, pack.Id);
+                var result = await _questionPacks.ReplaceOneAsync(filter, pack, new ReplaceOptions { IsUpsert = false });
+
+                if (result.MatchedCount == 0)
                 {
-             
-
-                    _dbContext.QuestionPacks.Update(pack);
+                    throw new InvalidOperationException("Question Pack not found");
                 }
 
-                await _dbContext.SaveChangesAsync();
-                _dbContext.ChangeTracker.Clear();
+
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (MongoWriteException ex)
             {
-                throw new InvalidOperationException("The pack was modified by another user. Please reload and try again.", ex);
-            }
-            catch (DbUpdateException ex)
-            {
-                throw new InvalidOperationException($"Failed to save the pack: {ex.InnerException?.Message ?? ex.Message}", ex);
+                throw new InvalidOperationException($"Failed to save the Pack: {ex.Message}", ex);
             }
         }
 
@@ -57,23 +61,16 @@ namespace Quiz_Configurator.Services
         {
             try
             {
-                _dbContext.ChangeTracker.Clear();
-                var pack = await _dbContext.QuestionPacks
-                    .FirstOrDefaultAsync(p => p.Id == packId);
-
-                if (pack == null)
+                var filter = Builders<QuestionPack>.Filter.Eq(p => p.Id, packId);
+                var update = Builders<QuestionPack>.Update.Push(p => p.Questions, question).Set(p => p.Category, null);
+                var result = await _questionPacks.UpdateOneAsync(filter, update);
+                if (result.MatchedCount == 0)
                 {
-                    throw new InvalidOperationException("Question pack not found.");
+                    throw new InvalidOperationException("Question Pack not found.");
                 }
 
-                pack.Questions.Add(question);
-
-                pack.Category = null;
-
-                _dbContext.QuestionPacks.Update(pack);
-                await _dbContext.SaveChangesAsync();
-                _dbContext.ChangeTracker.Clear();
             }
+
             catch (Exception ex)
             {
                 throw new InvalidOperationException($"Failed to add question to pack: {ex.Message}", ex);
@@ -84,21 +81,15 @@ namespace Quiz_Configurator.Services
         {
             try
             {
-                _dbContext.ChangeTracker.Clear();
-
-                var pack = await _dbContext.QuestionPacks
-                    .FirstOrDefaultAsync(p => p.Id == packId);
-
+              var pack=await _questionPacks.Find(p => p.Id == packId).FirstOrDefaultAsync();
                 if (pack == null)
                 {
                     throw new InvalidOperationException("Question pack not found.");
                 }
-
                 var questionIndex = pack.Questions.FindIndex(q =>
                     q.Query == oldQuestion.Query &&
                     q.CorrectAnswer == oldQuestion.CorrectAnswer);
-
-                if (questionIndex >= 0)
+                if (questionIndex >=0)
                 {
                     pack.Questions[questionIndex] = newQuestion;
                 }
@@ -106,15 +97,13 @@ namespace Quiz_Configurator.Services
                 {
                     pack.Questions.Add(newQuestion);
                 }
-
-            
+               
                 pack.Category = null;
+                var filter = Builders<QuestionPack>.Filter.Eq(p => p.Id, packId);
+                await _questionPacks.ReplaceOneAsync(filter, pack);
+               
 
-                _dbContext.QuestionPacks.Update(pack);
-                await _dbContext.SaveChangesAsync();
 
-             
-                _dbContext.ChangeTracker.Clear();
             }
             catch (Exception ex)
             {
@@ -126,10 +115,7 @@ namespace Quiz_Configurator.Services
         {
             try
             {
-                _dbContext.ChangeTracker.Clear();
-                var pack = await _dbContext.QuestionPacks
-                    .FirstOrDefaultAsync(p => p.Id == packId);
-
+                var pack = await _questionPacks.Find(p => p.Id == packId).FirstOrDefaultAsync();
                 if (pack == null)
                 {
                     throw new InvalidOperationException("Question pack not found.");
@@ -146,10 +132,8 @@ namespace Quiz_Configurator.Services
 
                 pack.Category = null;
 
-
-                _dbContext.QuestionPacks.Update(pack);
-                await _dbContext.SaveChangesAsync();
-                _dbContext.ChangeTracker.Clear();
+                var filter = Builders<QuestionPack>.Filter.Eq(p => p.Id, packId);
+                await _questionPacks.ReplaceOneAsync(filter, pack);
             }
             catch (Exception ex)
             {
@@ -157,7 +141,7 @@ namespace Quiz_Configurator.Services
             }
         }
 
-        private void AddOrUpdatePack(QuestionPack pack)
+        private async Task AddOrUpdatePackAsync(QuestionPack pack)
         {
 
 
@@ -165,81 +149,68 @@ namespace Quiz_Configurator.Services
 
             if (string.IsNullOrWhiteSpace(pack.Id))
             {
-                pack.Id = null;
-                _dbContext.QuestionPacks.Add(pack);
+                pack.Id = ObjectId.GenerateNewId().ToString();
+                await _questionPacks.InsertOneAsync(pack);
+                return;
             }
-            else
-            {
-               _dbContext.QuestionPacks.Update(pack);
-            }
+            var filter = Builders<QuestionPack>.Filter.Eq(p => p.Id, pack.Id);
+            await _questionPacks.ReplaceOneAsync(filter, pack, new ReplaceOptions { IsUpsert = true });
+        
         }
              
 
         public async Task<List<QuestionPack>> LoadPacksAsync()
         {
-            var questionPacks= await _dbContext.QuestionPacks.ToListAsync();
-            return questionPacks;
+           return await _questionPacks.Find(_ => true).ToListAsync();
         }
 
         public async Task DeletePackAsync(string packName)
         {
-            _dbContext.ChangeTracker.Clear();
-            var pack = await _dbContext.QuestionPacks.FirstOrDefaultAsync(p => p.Name == packName);
-            if (pack != null)
-            {
-                _dbContext.QuestionPacks.Remove(pack);
-                await _dbContext.SaveChangesAsync();
-            }
-            _dbContext.ChangeTracker.Clear();
+           await _questionPacks.DeleteOneAsync(p => p.Name == packName);
         }
 
        
         public void SavePack(QuestionPack pack)
         {
-            _dbContext.ChangeTracker.Clear();
-            AddOrUpdatePack(pack);
-            _dbContext.SaveChanges();
-            _dbContext.ChangeTracker.Clear();
+            AddOrUpdatePackAsync(pack).GetAwaiter().GetResult();    
         }
 
         public async Task<List<Category>> LoadCategoriesAsync()
         {
-            return await _dbContext.Categories.ToListAsync();
+            return await _categories.Find(Builders<Category>.Filter.Empty).ToListAsync();
         }
 
         public async Task SaveCategoryAsync(Category category)
         {
             try
             {
-                _dbContext.ChangeTracker.Clear();
+               
                 if (string.IsNullOrWhiteSpace(category.Id))
                 {
-                    var existingCategory = await _dbContext.Categories
-                        .FirstOrDefaultAsync(c => c.Name == category.Name);
+                    var existingCategory = await _categories
+                        .Find(c => c.Name == category.Name)
+                        .FirstOrDefaultAsync();
 
                     if (existingCategory != null)
                     {
                         throw new InvalidOperationException($"A category with the name '{category.Name}' already exists.");
                     }
 
-                    category.Id = null;
-
-                    _dbContext.Categories.Add(category);
+                   category.Id = ObjectId.GenerateNewId().ToString();
+                    await _categories.InsertOneAsync(category);
+                    return;
                 }
-                else
-                {
-                   _dbContext.Categories.Update(category);
-                }
+                var filter = Builders<Category>.Filter.Eq(c => c.Id, category.Id);
+                var result = await _categories.ReplaceOneAsync(filter, category, new ReplaceOptions { IsUpsert = false });
 
-                await _dbContext.SaveChangesAsync();
-                _dbContext.ChangeTracker.Clear();
+               if(result.MatchedCount == 0)
+               {
+                   throw new InvalidOperationException("The category was not found.");
+               }
             }
-            catch (DbUpdateConcurrencyException ex)
+            catch (MongoWriteException ex)
             {
-                throw new InvalidOperationException("The category was modified by another user. Please reload and try again.", ex);
-            }
-            catch (DbUpdateException ex)
-            {
+                
                 throw new InvalidOperationException($"Failed to save the category: {ex.InnerException?.Message ?? ex.Message}", ex);
             }
         }

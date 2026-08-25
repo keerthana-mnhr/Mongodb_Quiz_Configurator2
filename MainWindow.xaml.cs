@@ -12,9 +12,7 @@ using Quiz_Configurator.ViewModel;
 
 namespace Quiz_Configurator
 {
-    /// <summary>
-    /// Interaction logic for MainWindow.xaml
-    /// </summary>
+    
     public partial class MainWindow : Window
     {
         public MainWindow()
